@@ -1,0 +1,19 @@
+{
+  "name": "GPS Test",
+  "short_name": "GPS Test",
+  "description": "Single-page PWA voor het testen van Android GPS-gedrag, wake-lock, en update-frequentie.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "icon-256.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

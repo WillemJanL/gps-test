@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<title>GPS Test</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-256.png">
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-2: #273449;
+    --border: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #22c55e;
+    --accent-dim: #16a34a;
+    --danger: #ef4444;
+    --warn: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased; }
+  body { padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom); }
+  h1 { font-size: 18px; margin: 12px 4px; display: flex; align-items: center; gap: 8px; }
+  h1 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+  h1 .dot.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .controls { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+  button { font: inherit; font-weight: 600; padding: 12px 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    cursor: pointer; touch-action: manipulation; }
+  button:active { transform: scale(0.98); }
+  button.primary { background: var(--accent-dim); border-color: var(--accent); color: white; }
+  button.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .status-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  .card .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .card .value { font-size: 16px; font-weight: 600; margin-top: 4px; word-break: break-word; }
+  .card .value.ok { color: var(--accent); }
+  .card .value.off { color: var(--muted); }
+  .card .value.err { color: var(--danger); }
+  .card .value.warn { color: var(--warn); }
+  .counter-card { grid-column: span 2; text-align: center; }
+  .counter-card .value { font-size: 28px; }
+  .scenario { margin-bottom: 12px; }
+  .scenario label { display: block; color: var(--muted); font-size: 11px;
+    text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+  .scenario input { width: 100%; padding: 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; }
+  .table-wrap { background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
+  .table-head { padding: 8px 10px; color: var(--muted); font-size: 11px;
+    text-transform: uppercase; letter-spacing: 0.5px;
+    display: flex; justify-content: space-between; border-bottom: 1px solid var(--border); }
+  table { width: 100%; border-collapse: collapse; }
+  thead th { position: sticky; top: 0; background: var(--panel-2); color: var(--muted);
+    font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.3px;
+    padding: 6px 6px; text-align: left; border-bottom: 1px solid var(--border); }
+  tbody td { padding: 6px 6px; border-bottom: 1px solid var(--border);
+    font-variant-numeric: tabular-nums; font-size: 12px; }
+  tbody tr.gap td { background: rgba(239, 68, 68, 0.18); }
+  tbody tr.gap td:first-child { border-left: 3px solid var(--danger); padding-left: 3px; }
+  .empty { padding: 20px; text-align: center; color: var(--muted); }
+  .footer { color: var(--muted); font-size: 11px; text-align: center; padding: 12px 0 20px; }
+</style>
+</head>
+<body>
+
+<h1><span id="trackingDot" class="dot"></span> GPS Test</h1>
+
+<div class="controls">
+  <button id="btnStart" class="primary">Start tracking</button>
+  <button id="btnStop" disabled>Stop</button>
+  <button id="btnWakeLock">Toggle wake-lock</button>
+  <button id="btnExport">Export JSON</button>
+  <button id="btnClear" class="danger" style="grid-column: span 2;">Clear log (new session)</button>
+</div>
+
+<div class="status-grid">
+  <div class="card"><div class="label">Tracking</div><div id="statTracking" class="value off">off</div></div>
+  <div class="card"><div class="label">Wake-lock</div><div id="statWake" class="value off">off</div></div>
+  <div class="card" style="grid-column: span 2;"><div class="label">Laatste error</div><div id="statError" class="value off">—</div></div>
+  <div class="card counter-card"><div class="label">Updates afgelopen 60s</div><div id="statCounter" class="value">0</div></div>
+</div>
+
+<div class="scenario">
+  <label for="scenarioInput">Scenario-label (verschijnt in JSON-export en filename)</label>
+  <input id="scenarioInput" type="text" placeholder="bv. B: scherm aan + wandelen" autocomplete="off">
+</div>
+
+<div class="table-wrap">
+  <div class="table-head"><span>Readings (nieuwste boven, laatste 200)</span><span id="totalCount">0 totaal</span></div>
+  <div id="tableContainer">
+    <div class="empty">Nog geen readings. Druk op <b>Start tracking</b>.</div>
+  </div>
+</div>
+
+<div class="footer">PWA · Android-first · localStorage persistence</div>
+
+<script>
+(() => {
+'use strict';
+
+const TABLE_LIMIT = 200;
+const GAP_THRESHOLD_S = 5;
+const LS_READINGS = 'gps-test:readings';
+const LS_SESSION_START = 'gps-test:sessionStart';
+const LS_SCENARIO = 'gps-test:scenarioLabel';
+const LS_WAKELOCK_USED = 'gps-test:wakeLockUsed';
+
+let watchId = null;
+let readings = [];
+let sessionStart = null;
+let lastError = null;
+let wakeLockSentinel = null;
+let wakeLockRequested = false;
+let wakeLockUsedThisSession = false;
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  btnStart: $('btnStart'), btnStop: $('btnStop'),
+  btnWakeLock: $('btnWakeLock'), btnExport: $('btnExport'), btnClear: $('btnClear'),
+  trackingDot: $('trackingDot'),
+  statTracking: $('statTracking'), statWake: $('statWake'),
+  statError: $('statError'), statCounter: $('statCounter'),
+  scenarioInput: $('scenarioInput'),
+  tableContainer: $('tableContainer'), totalCount: $('totalCount'),
+};
+
+function loadState() {
+  try {
+    const r = localStorage.getItem(LS_READINGS);
+    if (r) readings = JSON.parse(r);
+  } catch { readings = []; }
+  sessionStart = localStorage.getItem(LS_SESSION_START);
+  if (!sessionStart) {
+    sessionStart = new Date().toISOString();
+    localStorage.setItem(LS_SESSION_START, sessionStart);
+  }
+  els.scenarioInput.value = localStorage.getItem(LS_SCENARIO) || '';
+  wakeLockUsedThisSession = localStorage.getItem(LS_WAKELOCK_USED) === '1';
+}
+
+function saveReadings() {
+  try { localStorage.setItem(LS_READINGS, JSON.stringify(readings)); }
+  catch (e) { lastError = 'localStorage vol: ' + e.message; renderStatus(); }
+}
+
+els.scenarioInput.addEventListener('input', () => {
+  localStorage.setItem(LS_SCENARIO, els.scenarioInput.value);
+});
+
+function fmtTime(iso) {
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, '0');
+  return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+
+function fmtNum(v, digits) {
+  return (v == null || Number.isNaN(v)) ? '—' : Number(v).toFixed(digits);
+}
+
+function renderTable() {
+  els.totalCount.textContent = readings.length + ' totaal';
+  if (readings.length === 0) {
+    els.tableContainer.innerHTML = '<div class="empty">Nog geen readings. Druk op <b>Start tracking</b>.</div>';
+    return;
+  }
+  const recent = readings.slice(-TABLE_LIMIT).reverse();
+  const rows = recent.map((r) => {
+    const gap = r.deltaSecondsSincePrevious > GAP_THRESHOLD_S;
+    return '<tr' + (gap ? ' class="gap"' : '') + '>' +
+      '<td>' + fmtTime(r.timestamp) + '</td>' +
+      '<td>' + fmtNum(r.lat, 6) + '</td>' +
+      '<td>' + fmtNum(r.lon, 6) + '</td>' +
+      '<td>' + fmtNum(r.accuracy, 1) + '</td>' +
+      '<td>' + fmtNum(r.deltaSecondsSincePrevious, 2) + '</td>' +
+    '</tr>';
+  }).join('');
+  els.tableContainer.innerHTML =
+    '<table><thead><tr>' +
+    '<th>tijd</th><th>lat</th><th>lon</th><th>acc (m)</th><th>Δ (s)</th>' +
+    '</tr></thead><tbody>' + rows + '</tbody></table>';
+}
+
+function renderStatus() {
+  const tracking = watchId !== null;
+  els.statTracking.textContent = tracking ? 'on' : 'off';
+  els.statTracking.className = 'value ' + (tracking ? 'ok' : 'off');
+  els.trackingDot.classList.toggle('on', tracking);
+  els.btnStart.disabled = tracking;
+  els.btnStop.disabled = !tracking;
+
+  const wakeActive = wakeLockSentinel !== null;
+  if (wakeActive) { els.statWake.textContent = 'active'; els.statWake.className = 'value ok'; }
+  else if (wakeLockRequested) { els.statWake.textContent = 'requested (released)'; els.statWake.className = 'value warn'; }
+  else { els.statWake.textContent = 'off'; els.statWake.className = 'value off'; }
+
+  if (lastError) { els.statError.textContent = lastError; els.statError.className = 'value err'; }
+  else { els.statError.textContent = '—'; els.statError.className = 'value off'; }
+}
+
+function updateCounter() {
+  const cutoff = Date.now() - 60_000;
+  let n = 0;
+  for (let i = readings.length - 1; i >= 0; i--) {
+    if (new Date(readings[i].timestamp).getTime() >= cutoff) n++;
+    else break;
+  }
+  els.statCounter.textContent = String(n);
+}
+
+function onPosition(pos) {
+  const nowMs = pos.timestamp || Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const prev = readings[readings.length - 1];
+  const delta = prev ? (nowMs - new Date(prev.timestamp).getTime()) / 1000 : 0;
+  const c = pos.coords;
+  readings.push({
+    timestamp: nowIso,
+    lat: c.latitude,
+    lon: c.longitude,
+    accuracy: c.accuracy,
+    altitude: c.altitude,
+    altitudeAccuracy: c.altitudeAccuracy,
+    heading: c.heading,
+    speed: c.speed,
+    deltaSecondsSincePrevious: delta,
+  });
+  saveReadings();
+  renderTable();
+  updateCounter();
+}
+
+function onError(err) {
+  const codeMap = { 1: 'PERMISSION_DENIED', 2: 'POSITION_UNAVAILABLE', 3: 'TIMEOUT' };
+  lastError = (codeMap[err.code] || 'ERROR') + ': ' + (err.message || '');
+  renderStatus();
+}
+
+function startTracking() {
+  if (watchId !== null) return;
+  if (!navigator.geolocation) { lastError = 'Geolocation API niet beschikbaar'; renderStatus(); return; }
+  lastError = null;
+  watchId = navigator.geolocation.watchPosition(onPosition, onError, {
+    enableHighAccuracy: true, maximumAge: 0, timeout: 5000,
+  });
+  renderStatus();
+}
+
+function stopTracking() {
+  if (watchId === null) return;
+  navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  renderStatus();
+}
+
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator)) {
+    lastError = 'Wake Lock API niet beschikbaar';
+    renderStatus();
+    return false;
+  }
+  try {
+    wakeLockSentinel = await navigator.wakeLock.request('screen');
+    wakeLockSentinel.addEventListener('release', () => {
+      wakeLockSentinel = null;
+      renderStatus();
+    });
+    wakeLockRequested = true;
+    wakeLockUsedThisSession = true;
+    localStorage.setItem(LS_WAKELOCK_USED, '1');
+    renderStatus();
+    return true;
+  } catch (e) {
+    lastError = 'Wake-lock request faalde: ' + e.message;
+    renderStatus();
+    return false;
+  }
+}
+
+async function releaseWakeLock() {
+  if (wakeLockSentinel) {
+    try { await wakeLockSentinel.release(); } catch {}
+    wakeLockSentinel = null;
+  }
+  wakeLockRequested = false;
+  renderStatus();
+}
+
+async function toggleWakeLock() {
+  if (wakeLockSentinel || wakeLockRequested) await releaseWakeLock();
+  else await requestWakeLock();
+}
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && wakeLockRequested && !wakeLockSentinel) {
+    await requestWakeLock();
+  }
+});
+
+function percentile(sorted, p) {
+  if (sorted.length === 0) return null;
+  const idx = (sorted.length - 1) * p;
+  const lo = Math.floor(idx), hi = Math.ceil(idx);
+  if (lo === hi) return sorted[lo];
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (idx - lo);
+}
+
+function computeSummary() {
+  const total = readings.length;
+  const accs = readings.map((r) => r.accuracy).filter((a) => Number.isFinite(a)).sort((a, b) => a - b);
+  let duration = 0, maxGap = 0, gapsOver5 = 0;
+  if (total >= 1) {
+    const start = new Date(sessionStart).getTime();
+    const end = new Date(readings[total - 1].timestamp).getTime();
+    duration = Math.max(0, (end - start) / 1000);
+  }
+  for (let i = 1; i < total; i++) {
+    const d = readings[i].deltaSecondsSincePrevious;
+    if (d > maxGap) maxGap = d;
+    if (d > GAP_THRESHOLD_S) gapsOver5++;
+  }
+  return {
+    totalReadings: total,
+    durationSeconds: Number(duration.toFixed(2)),
+    updatesPerMinute: duration > 0 ? Number((total / (duration / 60)).toFixed(2)) : 0,
+    maxGapSeconds: Number(maxGap.toFixed(2)),
+    gapsOver5sCount: gapsOver5,
+    accuracyStats: {
+      min: accs.length ? Number(accs[0].toFixed(2)) : null,
+      max: accs.length ? Number(accs[accs.length - 1].toFixed(2)) : null,
+      median: accs.length ? Number(percentile(accs, 0.5).toFixed(2)) : null,
+      p95: accs.length ? Number(percentile(accs, 0.95).toFixed(2)) : null,
+    },
+  };
+}
+
+function slugify(s) {
+  return (s || 'unlabeled')
+    .toLowerCase()
+    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'unlabeled';
+}
+
+function exportJSON() {
+  const scenarioLabel = els.scenarioInput.value.trim();
+  const wakeLockSupported = 'wakeLock' in navigator;
+  const displayMode = window.matchMedia('(display-mode: standalone)').matches ? 'standalone' : 'browser';
+  const payload = {
+    session: {
+      sessionStart,
+      sessionEnd: new Date().toISOString(),
+      scenarioLabel,
+      userAgent: navigator.userAgent,
+      displayMode,
+      wakeLockSupported,
+      wakeLockUsed: wakeLockUsedThisSession,
+    },
+    readings,
+    summary: computeSummary(),
+  };
+  const json = JSON.stringify(payload, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const dateStr = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = 'gps-test-' + slugify(scenarioLabel) + '-' + dateStr + '.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function clearLog() {
+  if (!confirm('Nieuwe sessie starten? Alle readings, scenario-label en sessie-tijd worden gewist.')) return;
+  readings = [];
+  sessionStart = new Date().toISOString();
+  wakeLockUsedThisSession = false;
+  lastError = null;
+  localStorage.removeItem(LS_READINGS);
+  localStorage.setItem(LS_SESSION_START, sessionStart);
+  localStorage.removeItem(LS_WAKELOCK_USED);
+  localStorage.removeItem(LS_SCENARIO);
+  els.scenarioInput.value = '';
+  renderTable();
+  renderStatus();
+  updateCounter();
+}
+
+els.btnStart.addEventListener('click', startTracking);
+els.btnStop.addEventListener('click', stopTracking);
+els.btnWakeLock.addEventListener('click', toggleWakeLock);
+els.btnExport.addEventListener('click', exportJSON);
+els.btnClear.addEventListener('click', clearLog);
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch((e) => {
+      console.warn('SW registration failed', e);
+    });
+  });
+}
+
+loadState();
+renderTable();
+renderStatus();
+updateCounter();
+setInterval(updateCounter, 1000);
+
+})();
+</script>
+</body>
+</html>
